@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Orix Global — Leads Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f3; color: #0b0b0b; min-height: 100vh; }
+  header { background: #fff; border-bottom: 1px solid #e1e0d9; padding: 1rem 2rem; display: flex; align-items: center; justify-content: space-between; }
+  header h1 { font-size: 16px; font-weight: 500; }
+  .container { max-width: 900px; margin: 0 auto; padding: 2rem 1rem; }
+  .upload-box { background: #fff; border: 1.5px dashed #d3d1c7; border-radius: 12px; padding: 2rem; text-align: center; margin-bottom: 2rem; cursor: pointer; transition: border-color .2s; }
+  .upload-box:hover { border-color: #2a78d6; }
+  .upload-box input { display: none; }
+  .upload-box p { font-size: 14px; color: #52514e; margin-top: 8px; }
+  .upload-btn { display: inline-block; background: #2a78d6; color: #fff; border: none; border-radius: 8px; padding: 8px 20px; font-size: 13px; cursor: pointer; margin-top: 12px; }
+  .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 2rem; }
+  .metric { background: #fff; border-radius: 10px; padding: 1.25rem; text-align: center; border: 0.5px solid #e1e0d9; }
+  .metric-val { font-size: 32px; font-weight: 500; }
+  .metric-lbl { font-size: 12px; color: #898781; margin-top: 4px; }
+  .section { background: #fff; border-radius: 12px; border: 0.5px solid #e1e0d9; padding: 1.5rem; margin-bottom: 1.5rem; }
+  .section h2 { font-size: 13px; font-weight: 500; color: #898781; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 1rem; }
+  .chart-wrap { position: relative; width: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; font-size: 12px; color: #52514e; }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+  #dashboard { display: none; }
+  .updated { font-size: 12px; color: #898781; text-align: right; margin-bottom: 1rem; }
+  @media(max-width:600px) { .metrics { grid-template-columns: 1fr 1fr; } .metric-val { font-size: 24px; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Orix Global — Leads Dashboard</h1>
+  <span id="header-date"></span>
+</header>
+
+<div class="container">
+  <div class="upload-box" onclick="document.getElementById('csvInput').click()">
+    <input type="file" id="csvInput" accept=".csv" onchange="handleFile(event)">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2a78d6" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    <p>CSV faylni yuklang (botdan <strong>/export</strong> buyrug'i bilan oling)</p>
+    <button class="upload-btn" onclick="event.stopPropagation()">CSV Yuklash</button>
+  </div>
+
+  <div id="dashboard">
+    <div class="updated" id="updated-at"></div>
+    <div class="metrics">
+      <div class="metric"><div class="metric-val" id="m-total">0</div><div class="metric-lbl">Jami leadlar</div></div>
+      <div class="metric"><div class="metric-val" id="m-topuni">0</div><div class="metric-lbl">TOP Uni segmenti</div></div>
+      <div class="metric"><div class="metric-val" id="m-default">0</div><div class="metric-lbl">Default segment</div></div>
+    </div>
+    <div class="section"><h2>Q1 — Tayyorgarlik bosqichi</h2><div class="chart-wrap" style="height:150px"><canvas id="c1" role="img" aria-label="Q1 natijalar">Q1</canvas></div><div class="legend" id="l1"></div></div>
+    <div class="section"><h2>Q2 — Eng katta to'siq</h2><div class="chart-wrap" style="height:190px"><canvas id="c2" role="img" aria-label="Q2 natijalar">Q2</canvas></div><div class="legend" id="l2"></div></div>
+    <div class="section"><h2>Q3 — Ideal natija</h2><div class="chart-wrap" style="height:130px"><canvas id="c3" role="img" aria-label="Q3 natijalar">Q3</canvas></div><div class="legend" id="l3"></div></div>
+    <div class="section"><h2>Q4 — Kelajak rejasi</h2><div class="chart-wrap" style="height:170px"><canvas id="c4" role="img" aria-label="Q4 natijalar">Q4</canvas></div><div class="legend" id="l4"></div></div>
+  </div>
+</div>
+
+<script>
+const COLORS = ['#2a78d6','#1baf7a','#eda100','#4a3aa7','#e34948'];
+const charts = {};
+const Q_LABELS = {
+  q1_a:"Sertifikat yo'q", q1_b:"Sertifikat bor, hujjat kerak", q1_c:"Hujjat tayyor, viza kerak",
+  q2_a:"Grant yuta olaman?", q2_b:"Hujjat/viza kafolati", q2_c:"To'g'ri yo'nalish tanlash", q2_d:"Til darajasi",
+  q3_a:"100% grant (GKS)", q3_b:"SKY universiteti",
+  q4_a:"Koreyada qolib ishlash", q4_b:"O'zbekistonga qaytish", q4_c:"O'qish davomida ishlash",
+};
+
+document.getElementById('header-date').textContent = new Date().toLocaleDateString('uz-UZ', {year:'numeric',month:'long',day:'numeric'});
+
+function handleFile(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => parseCSV(ev.target.result, file.name);
+  reader.readAsText(file, 'utf-8');
+}
+
+function parseCSV(text, filename) {
+  const lines = text.trim().split('\n');
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    const jsonMatch = line.match(/"\{.*\}"/);
+    if (!jsonMatch) continue;
+    try {
+      const answers = JSON.parse(jsonMatch[0].replace(/""/g,'"').slice(1,-1));
+      const parts = line.substring(0, line.indexOf(',"{'));
+      const cols = parts.split(',');
+      const segment = (cols[4] || 'default').trim();
+      rows.push({ answers, segment });
+    } catch(err) { continue; }
+  }
+  if (rows.length === 0) { alert("CSV o'qilmadi. To'g'ri faylni yuklang."); return; }
+  renderDashboard(rows, filename);
+}
+
+function count(rows, key) {
+  const c = {};
+  rows.forEach(r => { const v = r.answers[key]; if (v) c[v] = (c[v]||0)+1; });
+  return c;
+}
+
+function renderDashboard(rows, filename) {
+  const total = rows.length;
+  document.getElementById('m-total').textContent = total;
+  document.getElementById('m-topuni').textContent = rows.filter(r=>r.segment==='topuni').length;
+  document.getElementById('m-default').textContent = rows.filter(r=>r.segment==='default').length;
+  document.getElementById('updated-at').textContent = `Fayl: ${filename} — ${total} ta lead`;
+  document.getElementById('dashboard').style.display = 'block';
+
+  const qs = [
+    {id:'c1',lid:'l1',key:'q1',order:['q1_a','q1_b','q1_c']},
+    {id:'c2',lid:'l2',key:'q2',order:['q2_a','q2_c','q2_d','q2_b']},
+    {id:'c3',lid:'l3',key:'q3',order:['q3_a','q3_b']},
+    {id:'c4',lid:'l4',key:'q4',order:['q4_a','q4_c','q4_b']},
+  ];
+
+  qs.forEach(q => {
+    const c = count(rows, q.key);
+    const labels = q.order.map(k => Q_LABELS[k]||k);
+    const data = q.order.map(k => Math.round((c[k]||0)/total*100));
+    const colors = q.order.map((_,i) => COLORS[i]);
+    if (charts[q.id]) charts[q.id].destroy();
+    charts[q.id] = new Chart(document.getElementById(q.id), {
+      type:'bar',
+      data:{labels, datasets:[{data, backgroundColor:colors, borderRadius:4, borderSkipped:false}]},
+      options:{
+        indexAxis:'y', responsive:true, maintainAspectRatio:false,
+        plugins:{legend:{display:false}, tooltip:{callbacks:{label:ctx=>` ${ctx.raw}% (${c[q.order[ctx.dataIndex]]||0} ta)`}}},
+        scales:{
+          x:{max:100, grid:{color:'#e1e0d9'}, ticks:{color:'#898781', callback:v=>v+'%'}, border:{display:false}},
+          y:{grid:{display:false}, ticks:{color:'#52514e', font:{size:12}}, border:{display:false}}
+        }
+      }
+    });
+    document.getElementById(q.lid).innerHTML = q.order.map((k,i)=>{
+      const n=c[k]||0; const pct=Math.round(n/total*100);
+      return `<span><span class="dot" style="background:${COLORS[i]}"></span>${Q_LABELS[k]} — ${pct}% (${n} ta)</span>`;
+    }).join('');
+  });
+}
+</script>
+</body>
+</html>
